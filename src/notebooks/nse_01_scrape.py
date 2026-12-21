@@ -17,7 +17,7 @@ from etl.nse_scraper import fetch_day, weekdays
 dbutils.widgets.text("catalog", "workspace")
 dbutils.widgets.text("schema", "nse_etl")
 dbutils.widgets.dropdown("mode", "backfill", ["incremental", "backfill"])
-dbutils.widgets.text("start_date", "2026-12-01")     # used for backfill / first run
+dbutils.widgets.text("start_date", "2003-12-26")     # used for backfill / first run
 dbutils.widgets.text("end_date", "")                 # blank = today
 dbutils.widgets.text("workers", "4")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")

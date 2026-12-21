@@ -36,7 +36,7 @@ def test_dedupe_keeps_latest_ingest(spark):
 
 def test_gold_tables(spark):
     def r(d, s, close, prev, vol=1000000):
-        return (d, s, "EQ", "", "1", str(close + 1), "1", str(close), str(close), str(prev), str(vol), str(close * vol), "1")
+        return (d, s, "EQ", "", str(prev), str(max(close, prev) + 1), "1", str(close), str(close), str(prev), str(vol), str(close * vol), "1")
     df = T.add_returns(T.clean_prices(bronze(spark, [
         r("2026-01-01","AAA",110,100), r("2026-01-01","BBB",90,100), r("2026-01-01","CCC",100,100),
         r("2026-01-02","AAA",121,110),
@@ -48,6 +48,22 @@ def test_gold_tables(spark):
     pc = {(str(x.trade_date), x.symbol): float(x.pct_change) for x in df.collect()}
     assert pc[("2026-01-01","AAA")] == 10.0 and pc[("2026-01-01","BBB")] == -10.0
     ohlc = T.monthly_ohlc(df).filter("symbol = 'AAA'").first()
-    assert float(ohlc.open) == 1.0 and float(ohlc.close) == 121.0 and ohlc.trading_days == 2
+    assert float(ohlc.open) == 100.0 and float(ohlc.close) == 121.0 and ohlc.trading_days == 2
+    assert float(ohlc.month_return_pct) == 21.0   # 1.10 * 1.10 - 1
     ma = T.stock_daily_metrics(df).filter("symbol='AAA' and trade_date='2026-01-02'").first()
     assert float(ma.ma_20) == 115.5
+
+
+def test_split_day_is_not_a_crash(spark):
+    # bonus 1:1: prev_close 2655.70 (raw), opens ~1337, closes 1334.35 -> real move is -0.2%, not -49.8%
+    df = T.add_returns(T.clean_prices(bronze(spark, [
+        ("2024-10-25","REL","EQ","","2687","2688","2644","2655.70","2655.70","2679.60","100","100","1"),
+        ("2024-10-28","REL","EQ","","1337","1353","1322.1","1334.35","1335","2655.70","100","100","1"),
+        ("2024-10-29","REL","EQ","","1328.1","1343.2","1320.3","1340","1340","1334.35","100","100","1"),
+    ])))
+    r = {str(x.trade_date): x for x in df.collect()}
+    assert r["2024-10-28"].corp_action_suspected is True
+    assert abs(float(r["2024-10-28"].pct_change) - (-0.20)) < 0.02      # from open 1337 -> 1334.35
+    assert r["2024-10-25"].corp_action_suspected is False
+    m = T.monthly_ohlc(df).first()
+    assert -2 < float(m.month_return_pct) < 2                             # not -50%

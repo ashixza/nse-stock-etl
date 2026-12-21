@@ -44,10 +44,21 @@ def dedupe_latest(df: DataFrame) -> DataFrame:
 
 
 def add_returns(df: DataFrame) -> DataFrame:
-    chg = F.col("close") - F.col("prev_close")
+    """Daily change vs previous close.
+
+    NSE `prev_close` is NOT adjusted for splits/bonus issues. If a stock opens below 60% or above ~167% of
+    prev_close, that is (almost surely) a corporate action, not a real move (circuit limits prevent such gaps),
+    so the change is measured from the open instead and the row is flagged `corp_action_suspected`.
+    """
+    ratio = F.col("open") / F.col("prev_close")
+    corp = (F.col("prev_close") > 0) & (F.col("open") > 0) & ((ratio < 0.6) | (ratio > 1 / 0.6))
+    base = F.when(corp, F.col("open")).otherwise(F.col("prev_close"))
+    chg = F.col("close") - base
     return (
-        df.withColumn("price_change", chg.cast("decimal(14,2)"))
-        .withColumn("pct_change", F.when(F.col("prev_close") > 0, F.round(chg / F.col("prev_close") * 100, 2)))
+        df.withColumn("corp_action_suspected", F.coalesce(corp, F.lit(False)))
+        .withColumn("adj_prev_close", base.cast("decimal(14,2)"))
+        .withColumn("price_change", chg.cast("decimal(14,2)"))
+        .withColumn("pct_change", F.when(base > 0, F.round(chg / base * 100, 2)))
     )
 
 
@@ -103,4 +114,7 @@ def monthly_ohlc(df: DataFrame) -> DataFrame:
         F.sum("volume").alias("volume"),
         F.sum("turnover").alias("turnover"),
         F.countDistinct("trade_date").alias("trading_days"),
+        # split/bonus-proof monthly return: compound daily close/adj_prev_close
+        F.round((F.exp(F.sum(F.when(F.col("adj_prev_close") > 0, F.log(F.col("close") / F.col("adj_prev_close"))))) - 1) * 100, 2)
+        .alias("month_return_pct"),
     )
