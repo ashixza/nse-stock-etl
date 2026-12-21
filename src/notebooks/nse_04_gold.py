@@ -29,8 +29,10 @@ save(top_movers(silver), "gold_nse_top_movers")
 save(monthly_ohlc(silver), "gold_nse_monthly_ohlc")
 
 # COMMAND ----------
-# MAGIC %sql
-# MAGIC -- Example: biggest gainers on the latest trading day (edit catalog.schema if different)
-# MAGIC SELECT * FROM gold_nse_top_movers
-# MAGIC WHERE trade_date = (SELECT max(trade_date) FROM gold_nse_top_movers) AND direction = 'GAINER'
-# MAGIC ORDER BY rank;
+# Example: biggest gainers on the latest trading day
+t = fq("gold_nse_top_movers")
+display(spark.sql(f"""
+    SELECT * FROM {t}
+    WHERE trade_date = (SELECT max(trade_date) FROM {t}) AND direction = 'GAINER'
+    ORDER BY rank
+"""))
