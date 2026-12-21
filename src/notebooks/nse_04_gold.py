@@ -12,8 +12,8 @@ import os, sys
 sys.path.append(os.path.join(os.getcwd(), ".."))
 from etl.nse_transforms import daily_market_summary, stock_daily_metrics, top_movers, monthly_ohlc
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
 fq = lambda t: f"`{catalog}`.`{schema}`.{t}"
 

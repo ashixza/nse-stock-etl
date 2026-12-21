@@ -10,8 +10,8 @@ from pyspark.sql import functions as F
 from delta.tables import DeltaTable
 from etl.nse_transforms import clean_prices, split_valid_invalid, dedupe_latest, add_returns, KEY
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
 fq = lambda t: f"`{catalog}`.`{schema}`.{t}"
 SILVER = fq("silver_nse_prices")

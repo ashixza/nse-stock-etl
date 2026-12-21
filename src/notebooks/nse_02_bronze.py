@@ -4,9 +4,10 @@
 # COMMAND ----------
 from pyspark.sql import functions as F
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
 spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.checkpoints")
 src = f"/Volumes/{catalog}/{schema}/landing/nse_prices"
 ckpt = f"/Volumes/{catalog}/{schema}/checkpoints"

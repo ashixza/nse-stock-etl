@@ -6,8 +6,8 @@
 import json, random, uuid
 from datetime import datetime, timedelta
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
 base = f"/Volumes/{catalog}/{schema}/landing"
 

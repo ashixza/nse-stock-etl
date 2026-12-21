@@ -14,15 +14,16 @@ import datetime as dt, requests
 from concurrent.futures import ThreadPoolExecutor
 from etl.nse_scraper import fetch_day, weekdays
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
-dbutils.widgets.dropdown("mode", "incremental", ["incremental", "backfill"])
-dbutils.widgets.text("start_date", "2024-01-01")     # used for backfill / first run
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
+dbutils.widgets.dropdown("mode", "backfill", ["incremental", "backfill"])
+dbutils.widgets.text("start_date", "2026-12-01")     # used for backfill / first run
 dbutils.widgets.text("end_date", "")                 # blank = today
 dbutils.widgets.text("workers", "4")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
 mode, workers = dbutils.widgets.get("mode"), int(dbutils.widgets.get("workers"))
 
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
 spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.landing")
 out_dir = f"/Volumes/{catalog}/{schema}/landing/nse_prices"
 os.makedirs(out_dir, exist_ok=True)

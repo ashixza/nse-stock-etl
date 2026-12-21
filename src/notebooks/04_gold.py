@@ -6,8 +6,8 @@ import os, sys
 sys.path.append(os.path.join(os.getcwd(), ".."))
 from etl.transforms import daily_sales, customer_summary, top_products
 
-dbutils.widgets.text("catalog", "main")
-dbutils.widgets.text("schema", "orders_etl")
+dbutils.widgets.text("catalog", "workspace")
+dbutils.widgets.text("schema", "nse_etl")
 catalog, schema = dbutils.widgets.get("catalog"), dbutils.widgets.get("schema")
 fq = lambda t: f"`{catalog}`.`{schema}`.{t}"
 
