@@ -1,50 +1,89 @@
-# Databricks ETL: NSE stock prices (+ orders demo)
+# NSE Stock Market ETL on Databricks
 
-Medallion pipeline on Delta Lake / Unity Catalog. All storage is **Databricks-managed** (managed volume + managed tables). No S3, no bundles.
+An end-to-end data engineering project that scrapes **NSE (National Stock Exchange of India) daily equity prices**, stores them in Databricks-managed storage, and transforms them through a **Bronze → Silver → Gold (medallion)** architecture on Delta Lake and Unity Catalog, with an interactive analytics dashboard.
 
+![status](https://img.shields.io/badge/platform-Databricks-red) ![lang](https://img.shields.io/badge/python-3.10%2B-blue) ![engine](https://img.shields.io/badge/engine-PySpark%20%7C%20Delta%20Lake-orange)
+
+## Highlights
+- **Python scraper** for NSE's public end-of-day files (handles NSE's 2024 file-format change, holidays, retries, resumable runs).
+- **Medallion pipeline**: Auto Loader ingest → typed/validated/deduplicated silver (with a quarantine table) → analytics-ready gold tables.
+- **Data quality rules** with a `dq_reason` for every rejected row.
+- **Corporate-action handling**: heuristics prevent stock splits/bonus issues from showing up as fake -50% crashes.
+- **Incremental by design**: daily runs fetch only new trading days and `MERGE` into silver.
+- **Interactive dashboard** (Plotly, widget-driven): market overview, candlesticks, monthly-return heatmap, top movers.
+- **Unit-tested transforms** (pure PySpark functions, run locally with `pytest`).
+- 100% **Databricks-managed storage** (Unity Catalog volumes and managed Delta tables); no external cloud account needed.
+
+## Architecture
+```mermaid
+flowchart LR
+    A[NSE website<br/>public daily files] -->|nse_01_scrape<br/>Python requests| B[(Managed volume<br/>landing/nse_prices<br/>1 CSV per day)]
+    B -->|nse_02_bronze<br/>Auto Loader| C[bronze_nse_prices]
+    C -->|nse_03_silver<br/>clean, validate, dedupe, MERGE| D[silver_nse_prices]
+    C -.rejected rows.-> Q[silver_nse_quarantine]
+    D -->|nse_04_gold<br/>aggregations| E1[gold_nse_daily_market_summary]
+    D --> E2[gold_nse_stock_daily_metrics]
+    D --> E3[gold_nse_top_movers]
+    D --> E4[gold_nse_monthly_ohlc]
+    E1 & E2 & E3 & E4 -->|nse_05_dashboard<br/>Plotly| F[Interactive dashboard]
 ```
-NSE website ──► nse_01_scrape ──► managed volume          ──► nse_02_bronze ──► bronze_nse_prices
- (python)        (1 CSV / day)    /Volumes/<cat>/<sch>/landing   (Auto Loader)
-                                                            ──► nse_03_silver ──► silver_nse_prices
-                                                                 (typed, validated,   silver_nse_quarantine
-                                                                  deduped, MERGE)
-                                                            ──► nse_04_gold   ──► gold_nse_daily_market_summary
-                                                                                  gold_nse_stock_daily_metrics
-                                                                                  gold_nse_top_movers
-                                                                                  gold_nse_monthly_ohlc
+Details: [docs/architecture.md](docs/architecture.md)
+
+## Repository layout
+```
+.
+├── README.md
+├── requirements-dev.txt          # local test dependencies
+├── docs/
+│   ├── architecture.md           # design, data flow, decisions
+│   ├── setup.md                  # step-by-step setup in Databricks
+│   ├── data-dictionary.md        # every table and column
+│   └── operations.md             # running, scheduling, troubleshooting, testing
+├── src/
+│   ├── etl/                      # reusable Python modules (imported by the notebooks)
+│   │   ├── nse_scraper.py        # downloads/normalises NSE daily files
+│   │   ├── nse_transforms.py     # silver + gold PySpark transformations
+│   │   ├── dashboard.py          # Plotly chart builders
+│   │   └── transforms.py         # (demo) orders-pipeline transformations
+│   └── notebooks/                # Databricks notebooks (.py source format)
+│       ├── 00_setup.py           # creates schema + volumes
+│       ├── nse_01_scrape.py      # scrape  -> managed volume
+│       ├── nse_02_bronze.py      # ingest  -> bronze_nse_prices
+│       ├── nse_03_silver.py      # clean   -> silver_nse_prices (+ quarantine)
+│       ├── nse_04_gold.py        # analyse -> 4 gold tables
+│       ├── nse_05_dashboard.py   # interactive dashboard
+│       └── 01..04_*.py           # (demo) orders pipeline; unrelated to NSE
+└── tests/                        # pytest unit tests (run locally)
 ```
 
-## 1. Put the repo in Databricks
-1. Push this folder to GitHub (repo root = this folder).
-2. Databricks → **Workspace → Create → Git folder** → paste the repo URL (add your GitHub credentials/PAT if asked).
-3. Notebooks are in `src/notebooks/`. They import helper code from `src/etl/` automatically.
+## Quick start
+1. Push this repo to GitHub, then in Databricks: **Workspace → Create → Git folder** → paste the repo URL.
+2. Run the notebooks in `src/notebooks/` in this order (each with **Run all**):
+   `00_setup` → `nse_01_scrape` → `nse_02_bronze` → `nse_03_silver` → `nse_04_gold` → `nse_05_dashboard`
+3. Defaults: catalog `workspace`, schema `nse_etl` (change via the widgets at the top of each notebook).
 
-## 2. Create the Job (Jobs & Pipelines → Create job)
-Add 5 tasks of type **Notebook**, source = **Workspace/Git folder**, compute = **Serverless** (needs internet access):
+Full instructions, including creating the scheduled Job: [docs/setup.md](docs/setup.md)
 
-| # | Task key | Notebook | Depends on |
-|---|---|---|---|
-| 1 | `setup` | `src/notebooks/00_setup` | - |
-| 2 | `scrape` | `src/notebooks/nse_01_scrape` | setup |
-| 3 | `bronze` | `src/notebooks/nse_02_bronze` | scrape |
-| 4 | `silver` | `src/notebooks/nse_03_silver` | bronze |
-| 5 | `gold` | `src/notebooks/nse_04_gold` | silver |
+## Gold tables
+| Table | Grain | Use |
+|---|---|---|
+| `gold_nse_daily_market_summary` | 1 row / trading day | market turnover, volume, advances vs declines |
+| `gold_nse_stock_daily_metrics` | 1 row / stock / day | close, 20-day moving average, 20-day average volume |
+| `gold_nse_top_movers` | top 10 gainers + losers / day | daily leaderboard |
+| `gold_nse_monthly_ohlc` | 1 row / stock / month | monthly OHLC and split-adjusted monthly return |
 
-**Job parameters** (all notebooks share them): `catalog` = `main`, `schema` = `orders_etl` (use your own),
-`mode` = `backfill` for the first run, then `incremental`; `start_date` = `2003-12-26` for the full ~10M rows
-(or `2024-01-01` for a quick test).
-Schedule (optional): weekdays 7:30 PM IST (after market close), `mode=incremental`.
+Column-level details: [docs/data-dictionary.md](docs/data-dictionary.md)
 
-## 3. Check results
-```sql
-SELECT count(*) FROM main.orders_etl.silver_nse_prices;
-SELECT * FROM main.orders_etl.gold_nse_top_movers ORDER BY trade_date DESC, direction, rank LIMIT 20;
+## Data source and limitations
+- Source: NSE's public end-of-day "bhavcopy" files (`nsearchives.nseindia.com`). Please read and respect NSE's terms of use before redistributing the data.
+- **Prices are not adjusted** for splits/bonus issues. Daily and monthly *returns* are corrected by a heuristic (see [architecture](docs/architecture.md#corporate-action-handling)); raw price charts still show the jump.
+- The compute must be able to reach `nsearchives.nseindia.com`. Databricks Free Edition may restrict outbound internet; if so, upload the CSVs to the landing volume manually (see [setup](docs/setup.md#if-scraping-is-blocked)).
+
+## Testing
+```bash
+pip install -r requirements-dev.txt
+pytest tests
 ```
 
-## Notes
-* **Scraper**: `src/etl/nse_scraper.py`: public NSE end-of-day files. Resumable (skips saved days), handles holidays and the 2024 format change.
-  If it prints "nothing downloaded", the compute has no internet or NSE blocked that IP.
-* **Data quality**: silver quarantines rows with bad dates, non-positive close, high < low, negative volume.
-* **Gold** tables are rebuilt from silver each run (equity series `EQ` only).
-* **Orders demo** (`00`-`04` notebooks, `src/etl/transforms.py`) is a separate small example and can be ignored/deleted.
-* **Tests** (run locally): `pip install pyspark pytest requests && pytest tests`
+## Tech stack
+Databricks (serverless compute, Unity Catalog, Auto Loader, Jobs) · PySpark · Delta Lake · Python `requests` · Plotly · pytest
